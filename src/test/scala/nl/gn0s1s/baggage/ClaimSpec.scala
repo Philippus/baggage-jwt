@@ -1,7 +1,6 @@
 package nl.gn0s1s.baggage
 
-import java.time.{Duration, Instant}
-import java.util.TimeZone
+import java.time.{Clock, Duration, Instant, ZoneOffset}
 import scala.util.Failure
 
 import org.scalacheck._
@@ -145,41 +144,29 @@ object ClaimSpec extends Properties("Claim") {
     ClaimsProcessor.process(claims, Set.empty[String], Set.empty[Claim], Duration.ofSeconds(65)).isSuccess
   }
 
-  // the exp and nbf checks must not depend on the default time zone of the jvm
-  private def inTimeZones(ids: String*)(test: => Boolean): Boolean = {
-    val original = TimeZone.getDefault
-    try ids.forall { id =>
-        TimeZone.setDefault(TimeZone.getTimeZone(id))
-        test
-      }
-    finally TimeZone.setDefault(original)
-  }
+  // the exp and nbf checks compare points in time, so the zone of the clock must not matter
+  private val now                                 = Instant.ofEpochSecond(1700000000L)
+  private val clocks                              = List(ZoneOffset.UTC, ZoneOffset.ofHours(14), ZoneOffset.ofHours(-12)).map(Clock.fixed(now, _))
+  private def process(claim: Claim, clock: Clock) =
+    ClaimsProcessor.process(Set(claim), Set.empty[String], Set.empty[Claim], Duration.ZERO, clock)
 
-  private val farEastAndFarWest = List("Pacific/Kiritimati", "Etc/GMT+12") // UTC+14 and UTC-12
+  property("processor accepts a token that has not expired, whatever the zone of the clock") =
+    clocks.forall(process(ExpirationTimeClaim(now.getEpochSecond + 60), _).isSuccess)
 
-  property("processor accepts a token that has not expired regardless of the default time zone") =
-    inTimeZones(farEastAndFarWest: _*) {
-      val claims = Set[Claim](ExpirationTimeClaim(Instant.now().getEpochSecond + 60))
-      ClaimsProcessor.process(claims, Set.empty[String], Set.empty[Claim], Duration.ZERO).isSuccess
-    }
+  property("processor rejects an expired token, whatever the zone of the clock") =
+    clocks.forall(process(ExpirationTimeClaim(now.getEpochSecond - 60), _).isFailure)
 
-  property("processor rejects an expired token regardless of the default time zone") =
-    inTimeZones(farEastAndFarWest: _*) {
-      val claims = Set[Claim](ExpirationTimeClaim(Instant.now().getEpochSecond - 60))
-      ClaimsProcessor.process(claims, Set.empty[String], Set.empty[Claim], Duration.ZERO).isFailure
-    }
+  property("processor rejects a token that expires exactly now") =
+    clocks.forall(process(ExpirationTimeClaim(now.getEpochSecond), _).isFailure)
 
-  property("processor accepts a token that is valid already regardless of the default time zone") =
-    inTimeZones(farEastAndFarWest: _*) {
-      val claims = Set[Claim](NotBeforeClaim(Instant.now().getEpochSecond - 60))
-      ClaimsProcessor.process(claims, Set.empty[String], Set.empty[Claim], Duration.ZERO).isSuccess
-    }
+  property("processor accepts a token that is valid already, whatever the zone of the clock") =
+    clocks.forall(process(NotBeforeClaim(now.getEpochSecond - 60), _).isSuccess)
 
-  property("processor rejects a token that is not valid yet regardless of the default time zone") =
-    inTimeZones(farEastAndFarWest: _*) {
-      val claims = Set[Claim](NotBeforeClaim(Instant.now().getEpochSecond + 60))
-      ClaimsProcessor.process(claims, Set.empty[String], Set.empty[Claim], Duration.ZERO).isFailure
-    }
+  property("processor accepts a token that is valid from exactly now") =
+    clocks.forall(process(NotBeforeClaim(now.getEpochSecond), _).isSuccess)
+
+  property("processor rejects a token that is not valid yet, whatever the zone of the clock") =
+    clocks.forall(process(NotBeforeClaim(now.getEpochSecond + 60), _).isFailure)
 
   property("processor can process examples in the wild - example in rfc 7519") = {
     val exampleFromRfc2 =
