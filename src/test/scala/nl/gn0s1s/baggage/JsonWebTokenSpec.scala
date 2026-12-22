@@ -44,6 +44,21 @@ object JsonWebTokenSpec extends Properties("JsonWebToken") {
     }
   }
 
+  // https://tools.ietf.org/html/rfc7515#section-2 (base64url encoding)
+  property("can decode a jwt containing base64url specific characters") = {
+    val claims = Set[Claim](PrivateClaim("a", "???"))
+    val jwt    = JsonWebToken(HS256, claims, Key("secret".getBytes))
+
+    jwt.map(_.encodedPayload.contains('_')).getOrElse(false) &&
+    jwt.flatMap(_.decode).map(_._2) == Success(claims)
+  }
+
+  property("rejects a jwt containing characters of the standard base64 alphabet") = {
+    val jwt = JsonWebToken(HS256, Set[Claim](PrivateClaim("a", "???")), Key("secret".getBytes))
+
+    jwt.map(_.toString.replace('_', '/')).flatMap(JsonWebToken(_)).isFailure
+  }
+
   // https://tools.ietf.org/html/rfc7519#section-3.1
   property("decodes examples in the wild - example in rfc 7519") = {
     val exampleFromRfc2 =

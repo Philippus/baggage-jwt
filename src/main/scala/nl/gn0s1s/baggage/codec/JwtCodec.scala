@@ -19,7 +19,7 @@ object JwtCodec {
   }
 
   def decodeHeader(encodedHeader: String): Try[JoseHeader] = {
-    Try(sj.read[JoseHeader](new String(Base64.getDecoder.decode(encodedHeader), UTF_8)))
+    Try(sj.read[JoseHeader](new String(Base64.getUrlDecoder.decode(encodedHeader), UTF_8)))
   }
 
   def encodePayload(claims: ClaimsSet): Try[String] = {
@@ -27,7 +27,7 @@ object JwtCodec {
   }
 
   def decodePayload(encodedPayload: String): Try[ClaimsSet] = {
-    Try(claimsMapToSet(sj.read[ClaimsMap](new String(Base64.getDecoder.decode(encodedPayload)))))
+    Try(claimsMapToSet(sj.read[ClaimsMap](new String(Base64.getUrlDecoder.decode(encodedPayload)))))
   }
 
   def encodeSignature(signature: Array[Byte]): Try[String] = {
