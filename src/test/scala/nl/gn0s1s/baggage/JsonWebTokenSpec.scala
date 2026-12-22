@@ -33,11 +33,11 @@ object JsonWebTokenSpec extends Properties("JsonWebToken") {
       }
   }
 
-  property("jwt should contain at least two parts") = forAll { (alg: Algorithm, key: Key) =>
+  property("validate rejects a jwt with fewer than three parts") = forAll { (alg: Algorithm, key: Key) =>
     !JsonWebToken.validate("a.", alg, key)
   }
 
-  property("apply only works for at least two parts") = {
+  property("apply rejects a jwt with fewer than three parts") = {
     JsonWebToken("a.") match {
       case Failure(_: IllegalArgumentException) => true
       case _                                    => false
@@ -109,6 +109,45 @@ object JsonWebTokenSpec extends Properties("JsonWebToken") {
           PrivateClaim("http://example.com/is_root", true)
         )
       case Failure(_)                   => false
+    }
+  }
+
+  // https://tools.ietf.org/html/rfc7515#section-7.1 (compact serialization has exactly three parts)
+  private val key         = Key("secret".getBytes)
+  private val signedToken = JsonWebToken(HS256, Set[Claim](SubjectClaim("a")), key).get.toString
+
+  property("apply rejects a jwt with more than three parts") = {
+    JsonWebToken(s"$signedToken.extra") match {
+      case Failure(_: IllegalArgumentException) => true
+      case _                                    => false
+    }
+  }
+
+  property("apply rejects a jwt with trailing dots") = {
+    List(s"$signedToken.", s"$signedToken..").forall(JsonWebToken(_).isFailure) &&
+    List("eyJhbGciOiJub25lIn0.e30..", "eyJhbGciOiJub25lIn0.e30...").forall(JsonWebToken(_).isFailure)
+  }
+
+  property("apply rejects a jwt with five parts (jwe compact serialization)") = {
+    JsonWebToken(s"$signedToken.d.e").isFailure
+  }
+
+  property("validate rejects a validly signed jwt that has extra parts appended") = {
+    JsonWebToken.validate(signedToken, HS256, key) &&
+    !JsonWebToken.validate(s"$signedToken.extra", HS256, key) &&
+    !JsonWebToken.validate(s"$signedToken.", HS256, key)
+  }
+
+  property("parsing a jwt and converting it back to a string gives the original") = {
+    JsonWebToken(signedToken).map(_.toString) == Success(signedToken)
+  }
+
+  property("apply rejects a jwt with an empty header or payload with an IllegalArgumentException") = {
+    List("..", ".e30.", "eyJhbGciOiJub25lIn0..", "eyJhbGciOiJub25lIn0..sig").forall { jwt =>
+      JsonWebToken(jwt) match {
+        case Failure(_: IllegalArgumentException) => true
+        case _                                    => false
+      }
     }
   }
 
