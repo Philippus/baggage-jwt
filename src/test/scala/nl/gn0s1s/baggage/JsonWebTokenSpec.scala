@@ -44,6 +44,36 @@ object JsonWebTokenSpec extends Properties("JsonWebToken") {
     }
   }
 
+  // https://tools.ietf.org/html/rfc7519#section-3.1
+  property("decodes examples in the wild - example in rfc 7519") = {
+    val exampleFromRfc2 =
+      """eyJ0eXAiOiJKV1QiLA0KICJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJqb2UiLA0KICJleHAiOjEzMDA4MTkzODAsDQogImh0dHA6Ly9leGFtcGxlLmNvbS9pc19yb290Ijp0cnVlfQ.dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"""
+    JsonWebToken(exampleFromRfc2).map(_.decode).get match {
+      case Success((header, claims, _)) =>
+        header == JoseHeader(HS256, Some("JWT"), None) && claims == Set(
+          IssuerClaim("joe"),
+          ExpirationTimeClaim(1300819380),
+          PrivateClaim("http://example.com/is_root", true)
+        )
+      case Failure(_)                   => false
+    }
+  }
+
+  // https://tools.ietf.org/html/rfc7519#section-6.1
+  property("decodes examples in the wild - example in rfc 7519") = {
+    val exampleFromRfc =
+      """eyJhbGciOiJub25lIn0.eyJpc3MiOiJqb2UiLA0KICJleHAiOjEzMDA4MTkzODAsDQogImh0dHA6Ly9leGFtcGxlLmNvbS9pc19yb290Ijp0cnVlfQ."""
+    JsonWebToken(exampleFromRfc).map(_.decode).get match {
+      case Success((header, claims, _)) =>
+        header == JoseHeader(NoneAlgorithm, None, None) && claims == Set(
+          IssuerClaim("joe"),
+          ExpirationTimeClaim(1300819380),
+          PrivateClaim("http://example.com/is_root", true)
+        )
+      case Failure(_)                   => false
+    }
+  }
+
   // https://tools.ietf.org/html/rfc7515#section-7.1 (compact serialization has exactly three parts)
   private val key         = Key("secret".getBytes)
   private val signedToken = JsonWebToken(HS256, Set[Claim](SubjectClaim("a")), key).get.toString
@@ -74,33 +104,12 @@ object JsonWebTokenSpec extends Properties("JsonWebToken") {
     JsonWebToken(signedToken).map(_.toString) == Success(signedToken)
   }
 
-  // https://tools.ietf.org/html/rfc7519#section-3.1
-  property("decodes examples in the wild - example in rfc 7519") = {
-    val exampleFromRfc2 =
-      """eyJ0eXAiOiJKV1QiLA0KICJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJqb2UiLA0KICJleHAiOjEzMDA4MTkzODAsDQogImh0dHA6Ly9leGFtcGxlLmNvbS9pc19yb290Ijp0cnVlfQ.dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"""
-    JsonWebToken(exampleFromRfc2).map(_.decode).get match {
-      case Success((header, claims, _)) =>
-        header == JoseHeader(HS256, Some("JWT"), None) && claims == Set(
-          IssuerClaim("joe"),
-          ExpirationTimeClaim(1300819380),
-          PrivateClaim("http://example.com/is_root", true)
-        )
-      case Failure(_)                   => false
-    }
-  }
-
-  // https://tools.ietf.org/html/rfc7519#section-6.1
-  property("decodes examples in the wild - example in rfc 7519") = {
-    val exampleFromRfc =
-      """eyJhbGciOiJub25lIn0.eyJpc3MiOiJqb2UiLA0KICJleHAiOjEzMDA4MTkzODAsDQogImh0dHA6Ly9leGFtcGxlLmNvbS9pc19yb290Ijp0cnVlfQ."""
-    JsonWebToken(exampleFromRfc).map(_.decode).get match {
-      case Success((header, claims, _)) =>
-        header == JoseHeader(NoneAlgorithm, None, None) && claims == Set(
-          IssuerClaim("joe"),
-          ExpirationTimeClaim(1300819380),
-          PrivateClaim("http://example.com/is_root", true)
-        )
-      case Failure(_)                   => false
+  property("apply rejects a jwt with an empty header or payload with an IllegalArgumentException") = {
+    List("..", ".e30.", "eyJhbGciOiJub25lIn0..", "eyJhbGciOiJub25lIn0..sig").forall { jwt =>
+      JsonWebToken(jwt) match {
+        case Failure(_: IllegalArgumentException) => true
+        case _                                    => false
+      }
     }
   }
 
