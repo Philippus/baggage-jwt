@@ -38,14 +38,13 @@ object ClaimsProcessor {
   }
 
   def checkExpirationTimeClaim(claims: ClaimsSet, clockSkew: Duration): Try[ClaimsSet] = {
-    val current = LocalDateTime.now()
+    val current = Instant.now()
 
     val checkExpirationTimeClaim = claims
       .filter(_.name == "exp")
       .forall(_.value match {
         case l: Long =>
-          val expirationTime = LocalDateTime.ofInstant(Instant.ofEpochSecond(l), ZoneOffset.UTC)
-          current.isBefore(expirationTime.plus(clockSkew))
+          current.isBefore(Instant.ofEpochSecond(l).plus(clockSkew))
       })
 
     if (checkExpirationTimeClaim)
@@ -56,14 +55,13 @@ object ClaimsProcessor {
 
   // if not before claim is present it should be checked
   def checkNotBeforeClaim(claims: ClaimsSet, clockSkew: Duration): Try[ClaimsSet] = {
-    val current = LocalDateTime.now()
+    val current = Instant.now()
 
     val checkNotBeforeClaim = claims
       .filter(_.name == "nbf")
       .forall(_.value match {
         case l: Long =>
-          val notBeforeTime = LocalDateTime.ofInstant(Instant.ofEpochSecond(l), ZoneOffset.UTC)
-          !current.isBefore(notBeforeTime.minus(clockSkew))
+          !current.isBefore(Instant.ofEpochSecond(l).minus(clockSkew))
       })
 
     if (checkNotBeforeClaim)
