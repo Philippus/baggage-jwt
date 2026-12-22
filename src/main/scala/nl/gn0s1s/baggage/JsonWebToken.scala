@@ -32,17 +32,16 @@ object JsonWebToken {
   }
 
   def apply(jwtString: String): Try[JsonWebToken] = {
-    val parts = jwtString.split('.')
+    val parts =
+      jwtString.split("\\.", -1) // -1 keeps trailing empty parts, e.g. the empty signature of an unsecured jwt
 
-    if ((parts.length == 2 && jwtString.last == '.') || parts.length >= 3) {
-      val encodedSignature = if (parts.isDefinedAt(2)) parts(2) else ""
-
+    if (parts.length == 3) {
       for {
         _ <- decodeHeader(parts(0))
         _ <- decodePayload(parts(1))
-      } yield JsonWebToken(parts(0), parts(1), encodedSignature)
+      } yield JsonWebToken(parts(0), parts(1), parts(2))
     } else
-      Failure(new IllegalArgumentException("jwt should contain at least two parts"))
+      Failure(new IllegalArgumentException("jwt should consist of exactly three parts"))
   }
 
   def validate(jwtString: String, alg: Algorithm, secretKey: Key): Boolean = {
