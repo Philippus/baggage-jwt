@@ -1,6 +1,8 @@
 package nl.gn0s1s.baggage
 package codec
 
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets.UTF_8
 import java.util.Base64
 import scala.annotation.tailrec
@@ -20,16 +22,25 @@ object JwtCodec {
   }
 
   def decodeHeader(encodedHeader: String): Try[JoseHeader] = {
-    Try(sj.read[JoseHeader](noTrailingData(new String(decodeBase64Url(encodedHeader), UTF_8))))
+    Try(sj.read[JoseHeader](noTrailingData(decodeUtf8(decodeBase64Url(encodedHeader)))))
   }
 
   def encodePayload(claims: ClaimsSet): Try[String] = {
-    Try(new String(Base64.getUrlEncoder.withoutPadding.encode(sj.render(claimsSetToMap(claims)).getBytes)))
+    Try(new String(Base64.getUrlEncoder.withoutPadding.encode(sj.render(claimsSetToMap(claims)).getBytes(UTF_8))))
   }
 
   def decodePayload(encodedPayload: String): Try[ClaimsSet] = {
-    Try(claimsMapToSet(sj.read[ClaimsMap](noTrailingData(new String(decodeBase64Url(encodedPayload))))))
+    Try(claimsMapToSet(sj.read[ClaimsMap](noTrailingData(decodeUtf8(decodeBase64Url(encodedPayload))))))
   }
+
+  // new String(bytes, UTF_8) silently replaces malformed input with U+FFFD, the parts must be valid UTF-8 (RFC 7519
+  // section 7.2, steps 4 and 10)
+  private def decodeUtf8(bytes: Array[Byte]): String =
+    UTF_8.newDecoder
+      .onMalformedInput(CodingErrorAction.REPORT)
+      .onUnmappableCharacter(CodingErrorAction.REPORT)
+      .decode(ByteBuffer.wrap(bytes))
+      .toString
 
   // https://tools.ietf.org/html/rfc7515#section-2: base64url encoding without padding
   private def decodeBase64Url(encoded: String): Array[Byte] = {
