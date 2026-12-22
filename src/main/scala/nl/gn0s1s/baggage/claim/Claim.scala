@@ -111,15 +111,36 @@ object Claim {
     "mky"
   )
 
+  // a NumericDate is a JSON number that can be non-integer, it is rounded down to whole seconds
+  private def numericDate(name: String, number: Number): Long = {
+    val decimal = number match {
+      case d: BigDecimal           => Some(d)
+      case d: java.math.BigDecimal => Some(BigDecimal(d))
+      case i: BigInt               => Some(BigDecimal(i))
+      case i: java.math.BigInteger => Some(BigDecimal(BigInt(i)))
+      case d: java.lang.Double     => Some(d.doubleValue).filter(isFinite).map(BigDecimal.decimal)
+      case f: java.lang.Float      => Some(f.doubleValue).filter(isFinite).map(BigDecimal.decimal)
+      case other                   => Some(BigDecimal(other.longValue))
+    }
+
+    decimal
+      .map(_.setScale(0, BigDecimal.RoundingMode.FLOOR))
+      .filter(_.isValidLong)
+      .map(_.toLong)
+      .getOrElse(throw new IllegalArgumentException(s"value of $name is not a valid numeric date: $number"))
+  }
+
+  private def isFinite(d: Double): Boolean = !d.isNaN && !d.isInfinity
+
   def apply(name: String, value: Any): Claim = {
     (name, value) match {
       case ("iss", s: String)                               => IssuerClaim(s)
       case ("sub", s: String)                               => SubjectClaim(s)
       case ("aud", s: String)                               => AudienceClaim(s)
       case ("aud", l: List[Any])                            => AudienceClaim(l)
-      case ("exp", i: Int)                                  => ExpirationTimeClaim(i.toLong)
-      case ("nbf", i: Int)                                  => NotBeforeClaim(i.toLong)
-      case ("iat", i: Int)                                  => IssuedAtClaim(i.toLong)
+      case ("exp", n: Number)                               => ExpirationTimeClaim(numericDate(name, n))
+      case ("nbf", n: Number)                               => NotBeforeClaim(numericDate(name, n))
+      case ("iat", n: Number)                               => IssuedAtClaim(numericDate(name, n))
       case ("jti", s: String)                               => JwtIdClaim(s)
       case (name, v) if RegisteredClaimNames.contains(name) =>
         throw new IllegalArgumentException(s"wrong type ${v.getClass} for value of ${name}")
