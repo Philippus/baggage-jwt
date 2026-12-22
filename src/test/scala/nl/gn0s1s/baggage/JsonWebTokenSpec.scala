@@ -59,6 +59,29 @@ object JsonWebTokenSpec extends Properties("JsonWebToken") {
     jwt.map(_.toString.replace('_', '/')).flatMap(JsonWebToken(_)).isFailure
   }
 
+  property("can decode a jwt whose header contains base64url specific characters") = {
+    List("???" -> '_', ">>>" -> '-').forall { case (typ, specialChar) =>
+      val header = JoseHeader(HS256, Some(typ), None)
+      val jwt    = JsonWebToken(header, Set.empty[Claim], Key("secret".getBytes))
+
+      jwt.map(_.encodedHeader.contains(specialChar)).getOrElse(false) &&
+      jwt.flatMap(_.decode).map(_._1) == Success(header)
+    }
+  }
+
+  property("rejects a jwt whose header contains characters of the standard base64 alphabet") = {
+    val jwt = JsonWebToken(JoseHeader(HS256, Some("???"), None), Set.empty[Claim], Key("secret".getBytes))
+
+    jwt.map(_.encodedHeader.replace('_', '/')).flatMap(h => JsonWebToken(s"$h.e30.")).isFailure
+  }
+
+  // https://tools.ietf.org/html/rfc7515#section-2 (base64url encoding without padding)
+  property("rejects a jwt whose header or payload is padded") = {
+    JsonWebToken("eyJhbGciOiJub25lIn0.e30.").isSuccess &&
+    JsonWebToken("eyJhbGciOiJub25lIn0=.e30.").isFailure &&
+    JsonWebToken("eyJhbGciOiJub25lIn0.e30=.").isFailure
+  }
+
   // https://tools.ietf.org/html/rfc7519#section-3.1
   property("decodes examples in the wild - example in rfc 7519") = {
     val exampleFromRfc2 =

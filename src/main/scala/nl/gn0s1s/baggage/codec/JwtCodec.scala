@@ -19,7 +19,7 @@ object JwtCodec {
   }
 
   def decodeHeader(encodedHeader: String): Try[JoseHeader] = {
-    Try(sj.read[JoseHeader](new String(Base64.getUrlDecoder.decode(encodedHeader), UTF_8)))
+    Try(sj.read[JoseHeader](new String(decodeBase64Url(encodedHeader), UTF_8)))
   }
 
   def encodePayload(claims: ClaimsSet): Try[String] = {
@@ -27,7 +27,13 @@ object JwtCodec {
   }
 
   def decodePayload(encodedPayload: String): Try[ClaimsSet] = {
-    Try(claimsMapToSet(sj.read[ClaimsMap](new String(Base64.getUrlDecoder.decode(encodedPayload)))))
+    Try(claimsMapToSet(sj.read[ClaimsMap](new String(decodeBase64Url(encodedPayload)))))
+  }
+
+  // https://tools.ietf.org/html/rfc7515#section-2: base64url encoding without padding
+  private def decodeBase64Url(encoded: String): Array[Byte] = {
+    require(!encoded.contains('='), "base64url encoded value should not be padded")
+    Base64.getUrlDecoder.decode(encoded)
   }
 
   def encodeSignature(signature: Array[Byte]): Try[String] = {
