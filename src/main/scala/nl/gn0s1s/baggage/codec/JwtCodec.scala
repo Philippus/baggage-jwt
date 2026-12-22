@@ -20,7 +20,7 @@ object JwtCodec {
   }
 
   def decodeHeader(encodedHeader: String): Try[JoseHeader] = {
-    Try(sj.read[JoseHeader](noTrailingData(new String(Base64.getDecoder.decode(encodedHeader), UTF_8))))
+    Try(sj.read[JoseHeader](noTrailingData(new String(decodeBase64Url(encodedHeader), UTF_8))))
   }
 
   def encodePayload(claims: ClaimsSet): Try[String] = {
@@ -28,7 +28,13 @@ object JwtCodec {
   }
 
   def decodePayload(encodedPayload: String): Try[ClaimsSet] = {
-    Try(claimsMapToSet(sj.read[ClaimsMap](noTrailingData(new String(Base64.getDecoder.decode(encodedPayload))))))
+    Try(claimsMapToSet(sj.read[ClaimsMap](noTrailingData(new String(decodeBase64Url(encodedPayload))))))
+  }
+
+  // https://tools.ietf.org/html/rfc7515#section-2: base64url encoding without padding
+  private def decodeBase64Url(encoded: String): Array[Byte] = {
+    require(!encoded.contains('='), "base64url encoded value should not be padded")
+    Base64.getUrlDecoder.decode(encoded)
   }
 
   // The header and payload must be completely valid JSON objects (RFC 7519 section 7.2, steps 4 and 10), but ScalaJack
