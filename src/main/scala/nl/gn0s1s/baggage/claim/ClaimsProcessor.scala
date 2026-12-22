@@ -37,15 +37,17 @@ object ClaimsProcessor {
       Failure(new IllegalArgumentException("Audience claim does not match audience claim in set"))
   }
 
-  def checkExpirationTimeClaim(claims: ClaimsSet, clockSkew: Duration): Try[ClaimsSet] = {
-    val current = LocalDateTime.now()
+  def checkExpirationTimeClaim(claims: ClaimsSet, clockSkew: Duration): Try[ClaimsSet] =
+    checkExpirationTimeClaim(claims, clockSkew, Clock.systemUTC())
+
+  def checkExpirationTimeClaim(claims: ClaimsSet, clockSkew: Duration, clock: Clock): Try[ClaimsSet] = {
+    val current = clock.instant()
 
     val checkExpirationTimeClaim = claims
       .filter(_.name == "exp")
       .forall(_.value match {
         case l: Long =>
-          val expirationTime = LocalDateTime.ofInstant(Instant.ofEpochSecond(l), ZoneOffset.UTC)
-          current.isBefore(expirationTime.plus(clockSkew))
+          current.isBefore(Instant.ofEpochSecond(l).plus(clockSkew))
       })
 
     if (checkExpirationTimeClaim)
@@ -55,15 +57,17 @@ object ClaimsProcessor {
   }
 
   // if not before claim is present it should be checked
-  def checkNotBeforeClaim(claims: ClaimsSet, clockSkew: Duration): Try[ClaimsSet] = {
-    val current = LocalDateTime.now()
+  def checkNotBeforeClaim(claims: ClaimsSet, clockSkew: Duration): Try[ClaimsSet] =
+    checkNotBeforeClaim(claims, clockSkew, Clock.systemUTC())
+
+  def checkNotBeforeClaim(claims: ClaimsSet, clockSkew: Duration, clock: Clock): Try[ClaimsSet] = {
+    val current = clock.instant()
 
     val checkNotBeforeClaim = claims
       .filter(_.name == "nbf")
       .forall(_.value match {
         case l: Long =>
-          val notBeforeTime = LocalDateTime.ofInstant(Instant.ofEpochSecond(l), ZoneOffset.UTC)
-          !current.isBefore(notBeforeTime.minus(clockSkew))
+          !current.isBefore(Instant.ofEpochSecond(l).minus(clockSkew))
       })
 
     if (checkNotBeforeClaim)
@@ -77,13 +81,22 @@ object ClaimsProcessor {
       reqClaimNames: Set[String],
       expectedClaims: ClaimsSet,
       clockSkew: Duration
+  ): Try[ClaimsSet] =
+    process(claims, reqClaimNames, expectedClaims, clockSkew, Clock.systemUTC())
+
+  def process(
+      claims: ClaimsSet,
+      reqClaimNames: Set[String],
+      expectedClaims: ClaimsSet,
+      clockSkew: Duration,
+      clock: Clock
   ): Try[ClaimsSet] = {
     for {
       claims <- checkRequiredClaims(claims, reqClaimNames)
       claims <- checkExpectedClaims(claims, expectedClaims.filterNot(_.name == "aud"))
       claims <- checkAudienceClaim(claims, expectedClaims.find(_.name == "aud"))
-      claims <- checkExpirationTimeClaim(claims, clockSkew)
-      claims <- checkNotBeforeClaim(claims, clockSkew)
+      claims <- checkExpirationTimeClaim(claims, clockSkew, clock)
+      claims <- checkNotBeforeClaim(claims, clockSkew, clock)
     } yield claims
   }
 }

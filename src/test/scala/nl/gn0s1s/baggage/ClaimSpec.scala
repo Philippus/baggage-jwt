@@ -1,6 +1,6 @@
 package nl.gn0s1s.baggage
 
-import java.time.{Duration, LocalDateTime, ZoneOffset}
+import java.time.{Clock, Duration, Instant, ZoneOffset}
 import scala.util.Failure
 
 import org.scalacheck._
@@ -115,7 +115,7 @@ object ClaimSpec extends Properties("Claim") {
   }
 
   property("processor fails if token has expired") = {
-    val current = LocalDateTime.now().toEpochSecond(ZoneOffset.UTC)
+    val current = Instant.now().getEpochSecond
     val claims  = Set[Claim](ExpirationTimeClaim(current - 60))
     ClaimsProcessor.process(claims, Set.empty[String], Set.empty[Claim], Duration.ZERO) match {
       case Failure(x: IllegalArgumentException) => x.getMessage == "Token has expired"
@@ -124,13 +124,13 @@ object ClaimSpec extends Properties("Claim") {
   }
 
   property("processor takes into account clockSkew for processing expiration time claim") = {
-    val current = LocalDateTime.now().toEpochSecond(ZoneOffset.UTC)
+    val current = Instant.now().getEpochSecond
     val claims  = Set[Claim](ExpirationTimeClaim(current - 60))
     ClaimsProcessor.process(claims, Set.empty[String], Set.empty[Claim], Duration.ofSeconds(65)).isSuccess
   }
 
   property("processor fails if token not valid yet") = {
-    val current = LocalDateTime.now().toEpochSecond(ZoneOffset.UTC)
+    val current = Instant.now().getEpochSecond
     val claims  = Set[Claim](NotBeforeClaim(current + 60))
     ClaimsProcessor.process(claims, Set.empty[String], Set.empty[Claim], Duration.ZERO) match {
       case Failure(x: IllegalArgumentException) => x.getMessage == "Token not valid yet"
@@ -139,16 +139,40 @@ object ClaimSpec extends Properties("Claim") {
   }
 
   property("processor takes into account clockSkew for processing not before claim") = {
-    val current = LocalDateTime.now().toEpochSecond(ZoneOffset.UTC)
+    val current = Instant.now().getEpochSecond
     val claims  = Set[Claim](NotBeforeClaim(current + 60))
     ClaimsProcessor.process(claims, Set.empty[String], Set.empty[Claim], Duration.ofSeconds(65)).isSuccess
   }
+
+  // the exp and nbf checks compare points in time, so the zone of the clock must not matter
+  private val now                                 = Instant.ofEpochSecond(1700000000L)
+  private val clocks                              = List(ZoneOffset.UTC, ZoneOffset.ofHours(14), ZoneOffset.ofHours(-12)).map(Clock.fixed(now, _))
+  private def process(claim: Claim, clock: Clock) =
+    ClaimsProcessor.process(Set(claim), Set.empty[String], Set.empty[Claim], Duration.ZERO, clock)
+
+  property("processor accepts a token that has not expired, whatever the zone of the clock") =
+    clocks.forall(process(ExpirationTimeClaim(now.getEpochSecond + 60), _).isSuccess)
+
+  property("processor rejects an expired token, whatever the zone of the clock") =
+    clocks.forall(process(ExpirationTimeClaim(now.getEpochSecond - 60), _).isFailure)
+
+  property("processor rejects a token that expires exactly now") =
+    clocks.forall(process(ExpirationTimeClaim(now.getEpochSecond), _).isFailure)
+
+  property("processor accepts a token that is valid already, whatever the zone of the clock") =
+    clocks.forall(process(NotBeforeClaim(now.getEpochSecond - 60), _).isSuccess)
+
+  property("processor accepts a token that is valid from exactly now") =
+    clocks.forall(process(NotBeforeClaim(now.getEpochSecond), _).isSuccess)
+
+  property("processor rejects a token that is not valid yet, whatever the zone of the clock") =
+    clocks.forall(process(NotBeforeClaim(now.getEpochSecond + 60), _).isFailure)
 
   property("processor can process examples in the wild - example in rfc 7519") = {
     val exampleFromRfc2 =
       """eyJ0eXAiOiJKV1QiLA0KICJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJqb2UiLA0KICJleHAiOjEzMDA4MTkzODAsDQogImh0dHA6Ly9leGFtcGxlLmNvbS9pc19yb290Ijp0cnVlfQ.dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"""
     val claims          = JsonWebToken(exampleFromRfc2).map(_.decode).get.get._2
-    val current         = LocalDateTime.now().toEpochSecond(ZoneOffset.UTC)
+    val current         = Instant.now().getEpochSecond
     ClaimsProcessor
       .process(
         claims,
@@ -163,7 +187,7 @@ object ClaimSpec extends Properties("Claim") {
     val exampleFromAtlassian =
       """eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHAiOjEzODY4OTkxMzEsImlzcyI6ImppcmE6MTU0ODk1OTUiLCJxc2giOiI4MDYzZmY0Y2ExZTQxZGY3YmM5MGM4YWI2ZDBmNjIwN2Q0OTFjZjZkYWQ3YzY2ZWE3OTdiNDYxNGI3MTkyMmU5IiwiaWF0IjoxMzg2ODk4OTUxfQ.uKqU9dTB6gKwG6jQCuXYAiMNdfNRw98Hw_IWuA5MaMo"""
     val claims               = JsonWebToken(exampleFromAtlassian).map(_.decode).get.get._2
-    val current              = LocalDateTime.now().toEpochSecond(ZoneOffset.UTC)
+    val current              = Instant.now().getEpochSecond
     ClaimsProcessor
       .process(
         claims,
